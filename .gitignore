@@ -1,7 +1,25 @@
 .env
-dist
+.env.e2e
 .idea/
 cmd/scratch
 .DS_Store
 *.exe
+bin/
+vendor/
+.gocache/
+.tmp
+.serena
 
+# Snyk Security Extension - AI Rules (auto-generated)
+.github/instructions/snyk_rules.instructions.md
+
+.vscode
+.claude
+plans/
+
+# Test artifacts
+coverage.out
+coverage.html
+coverage.xml
+report.xml
+test-output.txt

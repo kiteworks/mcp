@@ -1,0 +1,70 @@
+# Git
+.git
+.gitignore
+.gitlab-ci.yml
+
+# Documentation
+docs/
+*.md
+!README.md
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Build artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Dependency directories
+vendor/
+
+# Docker files (not needed in image)
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# CI/CD
+.gitlab-ci.yml
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Secrets and credentials
+secrets/
+*.key
+*.pem
+*.crt
+certs/
+
+# Data directories
+data/
+traffic_captures/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Tools
+tools/
+
+# Code owners
+CODEOWNERS

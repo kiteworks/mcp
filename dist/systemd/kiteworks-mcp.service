@@ -1,0 +1,46 @@
+[Unit]
+Description=Kiteworks MCP Server
+Documentation=https://github.com/kiteworks/mcp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mcp
+Group=mcp
+
+# Working directory where .env file is located
+WorkingDirectory=/home/mcp/kiteworks-mcp
+
+# Path to the binary
+ExecStart=/home/mcp/kiteworks-mcp/kiteworks-mcp serve
+
+# Restart policy
+Restart=on-failure
+RestartSec=5s
+
+# Security hardening
+# REMOVED: ProtectHome=true (this blocks access to /home/mcp, breaks if the binary is in home)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/mcp/kiteworks-mcp
+
+# Resource limits
+LimitNOFILE=65536
+TasksMax=4096
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kiteworks-mcp
+
+# Environment
+# The server will automatically load configuration from .env file in WorkingDirectory
+# Ensure .env has restricted permissions (chmod 600)
+
+# Uncomment to enable strict FIPS 140-3 mode
+#Environment=GODEBUG=fips140=only
+
+[Install]
+WantedBy=multi-user.target
