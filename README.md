@@ -29,10 +29,12 @@ The Kiteworks MCP Server enables Large Language Model (LLM) applications to secu
 
 This MCP server may handle sensitive data accessible to connected AI assistants. Only install trusted and verified MCP servers.
 
-The Kiteworks MCP Server does not expose credentials or security tokens to the LLM. They are securely stored in your operating system encrypted keychain or encrypted credential store.
+The Kiteworks MCP Server does not expose credentials or security tokens to the LLM context. They are securely stored in your operating system encrypted keychain or encrypted credential store.
 
-In Local STDIO mode, the Kiteworks MCP Server does not make the data it transfers available to the LLM (in the LLM context). In addition, by default absolute paths are not allowed for uploading or storing downloaded content. You will not be able to upload /etc/passwd or download to /etc/passwd. To allow absolute paths, consult the command line options.<br>
-Text files can be accessed by the LLM by loading them in the LLM context.
+In Local STDIO mode, the Kiteworks MCP Server does not make the data it transfers available to the LLM (in the LLM context). <br>
+There are separate tools, allowing to load small text files in the LLM context.
+
+Claude Desktop (.mcpb) default: When installed via the `.mcpb` package, absolute path access is **enabled by default** because Claude Desktop typically sends absolute paths to tools. Without it, uploads and downloads would silently fail for most real-world file transfers. You can disable this during installation by unchecking **"Allow Absolute File Paths"** in the extension settings. When disabled, file operations are restricted to paths relative to the agent's working directory. On shared or sensitive systems, disabling this option is recommended.
 
 The Kiteworks MCP Server validates the TLS certificate of the remote Kiteworks server it connects to.
 It will abort if it can't be validated, to protect against man in the middle attacks.
@@ -62,7 +64,7 @@ The MCP protocol by nature is a "command channel". In STDIO mode, the Kiteworks 
 ### Claude Desktop
 
 - Download the .mcpb package
-- Click on your User name at the bottom left and select Settings -> Extensions -> Advanced Settings
+- In Claude Desktop, click on your User name at the bottom left and select Settings -> Extensions -> Advanced Settings
 - Click Install Extension and browse for the .mcpb file and follow the instructions on the screen
 - Enter your Kiteworks URL and accept the data terms
 
