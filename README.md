@@ -2,25 +2,38 @@
 
 The Kiteworks MCP Server enables Large Language Model (LLM) applications to securely interact with your Kiteworks instance through the Model Context Protocol (MCP). This cross-platform server provides AI assistants with the ability to create Secure Data Forms, manage files, folders, and user information within your Kiteworks environment while maintaining enterprise-grade security.
 
-**Key Capabilities:**
-- **File Management:** Upload, download, retrieve metadata, rename, move, and delete files (single or multiple)
-- **Folder Operations:** Navigate hierarchies, create, rename, move, delete, and search files/folders with filtering (single or multiple)
-- **Forms Creation:** Generate Kiteworks Secure Data Forms from templates with preview links
+### Key Capabilities
+
+*End-User:*
+- **File Management:** Upload, download, retrieve metadata, rename, move, copy, and delete files (single or multiple)
+- **Folder Operations:** Navigate hierarchies; create, rename, move, and delete folders (single or multiple)
 - **Search by Name or Content:** Search for files and folders by name or content
+- **Request Files:** Invite recipients by email to upload files into a Kiteworks folder
+- **Sharing & Permissions:** List folder and file members, add, update, or remove them (with confirmation)
+- **Secure Email:** List and read Kiteworks mail with mailbox counters, compose policy-validated drafts, and send them (with confirmation)
+- **Forms Creation:** Generate Kiteworks Forms from templates with preview links
 - **User Information:** Access current user details and authentication status
-- **Dual Mode Support:** Local STDIO mode for single users, Remote HTTPS mode for multi-user deployments
+
+*Admin:*
+- **User Management:** Search users, retrieve detailed user metadata, create users, update user information, and reset TOTP enrollment
+- **User Profiles:** List, inspect, and create profiles, test mapping rules, and assign users individually or in bulk
+- **Shared Mailboxes:** List, create, and delete shared mailboxes and manage their members
+- **Activity Logs:** Query user and admin activity with date range, free-text search, and event filtering
+- **Risk Policies:** Retrieve Kiteworks risk policies (read-only)
+
+*Security & Platform:*
 - **OAuth 2.1 Security:** Dynamic Client Registration, Authorization Code flow with PKCE, JWT access and refresh tokens with automatic refresh
 - **FIPS 140-3 Mode:** AES-256-GCM encryption, RSA Signature with SHA-256, TLS 1.3 with NIST-approved curves
 - **Quantum-resistant forward secrecy:** Hybrid X25519+ML-KEM-768 key exchange for TLS (FIPS 203)
 - **Rate Limiting:** Configurable limits at global, per-user, and per-session levels
-- **Cross-Platform:** Native binaries for Windows, Linux, and macOS
+- **Cross-Platform:** Native binaries for Windows, Linux, and macOS, plus a Docker container image
 
-**Deployment Modes:**
-- **Local STDIO Server:** Single-user deployment able to upload / download files locally
-- **Remote HTTPS Server:** Multi-user centralized https server with OAuth authentication, running as Docker container or systemd service
+### Deployment Modes
+- **Local STDIO Server:** Single-user deployment, able to upload / download files locally
+- **Remote HTTPS Server:** Multi-user centralized HTTPS server with OAuth authentication, running as a Docker container or a systemd service
 - **Claude Desktop extension:** Native extension package (.mcpb) for Claude Desktop
 
-**Usage Examples and Available Tools:**
+### Usage Examples and Available Tools
 
 - [**Usage Examples**](docs/USAGE_EXAMPLES.md) - Check the detailed examples showing more complex operations, such as 'Compliance Review with Forms', 'Sensitive Data Audit', 'Collect and Download Deliverables for Review', 'Project Handover', etc.
 - [**List of Available MCP Tools**](docs/AVAILABLE_TOOLS.md)
@@ -29,12 +42,16 @@ The Kiteworks MCP Server enables Large Language Model (LLM) applications to secu
 
 This MCP server may handle sensitive data accessible to connected AI assistants. Only install trusted and verified MCP servers.
 
-The Kiteworks MCP Server does not expose credentials or security tokens to the LLM context. They are securely stored in your operating system encrypted keychain or encrypted credential store.
+The Kiteworks MCP Server does not expose credentials or security tokens to the LLM context.
+
+In **Remote HTTPS mode**, Kiteworks authentication tokens stay on the server, stored in an encrypted credential store, and never reach the agent's machine.
+
+In **Local STDIO mode**, by default the Kiteworks authentication token is **not persisted** — it is held in memory only for the life of the server process. This keeps the token out of reach of the agent, so it cannot bypass the MCP Server to call Kiteworks APIs directly. The trade-off is that the server runs a quick OAuth flow each time it starts. For trusted environments and trusted agents, you can opt in to non-interactive restarts with `kiteworks-mcp login --persist-token`, which caches the rotating refresh token in your operating system's encrypted keychain so subsequent starts reuse it without a browser prompt.
 
 In Local STDIO mode, the Kiteworks MCP Server does not make the data it transfers available to the LLM (in the LLM context). <br>
-There are separate tools, allowing to load small text files in the LLM context.
+Separate tools are available for loading small text files into the LLM context.
 
-Claude Desktop (.mcpb) default: When installed via the `.mcpb` package, absolute path access is **enabled by default** because Claude Desktop typically sends absolute paths to tools. Without it, uploads and downloads would silently fail for most real-world file transfers. You can disable this during installation by unchecking **"Allow Absolute File Paths"** in the extension settings. When disabled, file operations are restricted to paths relative to the agent's working directory. On shared or sensitive systems, disabling this option is recommended.
+Local file access is limited to folders you approve. When installed via the `.mcpb` package, you pick that folder during installation (**"Allowed Folder"**). Claude may upload from and download to that folder and everything below it — using full paths, which is how it naturally refers to files — and nothing outside it is reachable. See [Path Security](#path-security) for how this is enforced.
 
 The Kiteworks MCP Server validates the TLS certificate of the remote Kiteworks server it connects to.
 It will abort if it can't be validated, to protect against man in the middle attacks.
@@ -45,12 +62,12 @@ In this mode a protected cryptographic module with integrity self-check is loade
 
 # Installation & Setup
 
-## Remote HTTPS Server Mode - Guide for Administrators
+## Guide for Administrators
 
 * [**Deployment Architecture**](docs/DEPLOYMENT_ARCHITECTURE.md)
 
 * [**Deployment Guide**](docs/DEPLOYMENT_GUIDE.md) covering:
-  - Creating an OAuth application in Kiteworks and configuring scopes
+  - Enabling MCP in Kiteworks (needed for both Local STDIO and Remote HTTPS MCP Server deployments)
   - Docker container deployment
   - Deployment as Linux Systemd service
 
@@ -84,12 +101,12 @@ claude mcp add --transport stdio kiteworks /path/to/kiteworks-mcp start https://
 Start Claude Code and type /mcp. Select kiteworks and authenticate in your Kiteworks instance.
 
 **Optional flags:** you can add them after the "start" command
-- Enable absolute paths: `--insecure-absolute-paths`
+- Approve a folder for file transfers: `--allow-dir /path/to/folder` (repeat for more; defaults to the working directory)
 - Enable move/delete tools: `--enable-destructive-tools` (disabled by default)
 - If Kiteworks uses custom CA certificates: `--ca-cert /path/to/ca_chain.pem`
 
 ```bash
-claude mcp add --transport stdio kiteworks kiteworks-mcp start --insecure-absolute-paths --enable-destructive-tools https://your.kiteworks.domain
+claude mcp add --transport stdio kiteworks kiteworks-mcp start --allow-dir ~/Documents --enable-destructive-tools https://your.kiteworks.domain
 ```
 
 **Note:** If your MCP Server uses a self-signed certificate, then Claude Code will need to trust the issuing CA. Set this env variable before starting Claude Code:
@@ -99,14 +116,42 @@ The issuing CA certificate must be in PEM format and contain the complete certif
 
 ### Path Security
 
-By default, for additional security, the MCP Server restricts file operations to relative paths only.
-Uploads and Downloads will use the current working directory of the MCP Client.
-You can enable full file system access using the `--insecure-absolute-paths` flag of the "start" command.
+Uploads and downloads are confined to an allowlist of approved directories. Everything below an approved
+directory is reachable; nothing outside one is, and there is no way to widen the list at runtime.
 
-When enabled, file operations can access:
-- Full system directories: `/home/user/documents/file.txt`
-- Root filesystem access: `/etc/passwd`, `/var/log/system.log`
-- Windows system paths: `C:\Windows\System32\config.txt`
+Approve directories with the repeatable `--allow-dir` flag of the "start" command:
+
+```bash
+kiteworks-mcp start --allow-dir /home/user/documents --allow-dir /home/user/Downloads https://your.kiteworks.domain
+```
+
+Alternatively set `KW_MCP_ALLOWED_DIRS` to a list separated by the platform path separator (`:` on Linux and
+macOS, `;` on Windows), which is convenient for containers. The flag takes precedence over the environment
+variable. If neither is given, the allowlist is the server's working directory — the directory the MCP client
+launched it in — which is where relative paths have always resolved. The effective list is logged at startup
+and named in the file tools' descriptions and error messages, so it is never invisible.
+
+Inside an approved directory, all three path forms work, so the agent does not have to guess:
+- Absolute: `/home/user/documents/report.pdf`, `C:\Users\me\Documents\report.pdf`
+- Home-relative: `~/Documents/report.pdf`
+- Relative to the first approved directory: `report.pdf`
+
+A directory that does not exist, is not a directory, or cannot be opened is a startup error rather than a
+silently dropped entry, so the running policy always matches the configured one.
+
+Enforcement is handle-based, not textual. Each approved directory is held open as an operating system
+directory handle, and every component of a requested path is resolved by the kernel against that handle.
+Directory traversal (`../`), symlinks pointing out of an approved directory, and the check-then-open race are
+therefore refused by construction rather than by string comparison. Windows-specific path forms are also
+rejected: UNC and device-namespace prefixes (`\\?\`, `\\.\`), drive-relative paths (`C:file`), alternate data
+streams (`file.txt:stream`), and reserved device names.
+
+Two residual risks are worth knowing about. A **hardlink** created inside an approved directory that points at
+a file outside it is indistinguishable from an ordinary file at the path level, so no path check can catch it.
+And the allowlist governs this server only — anything else running as the same user is unaffected. For
+high-security deployments, run the server inside an **OS-level sandbox** (a container with only the approved
+directories mounted, macOS Seatbelt, or bubblewrap) as an outer layer, as the MCP security guidance
+recommends.
 
 
 ### Visual Studio Code
@@ -121,7 +166,8 @@ See: [VS Code MCP Servers Guide](https://code.visualstudio.com/docs/copilot/cust
       "command": "/path/to/kiteworks-mcp",
       "args": [
         "start",
-        "--insecure-absolute-paths",
+        "--allow-dir",
+        "/path/to/allowed/folder",
         "--enable-destructive-tools",
         "--ca-cert",
         "/path/to/ca_chain.pem",

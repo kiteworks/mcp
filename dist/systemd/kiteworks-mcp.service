@@ -26,6 +26,10 @@ PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/home/mcp/kiteworks-mcp
 
+# Uncomment to allow binding to privileged ports (< 1024) like 443
+# AmbientCapabilities=CAP_NET_BIND_SERVICE
+# CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
 # Resource limits
 LimitNOFILE=65536
 TasksMax=4096

@@ -1,21 +1,70 @@
-# Deployment Guide — Remote HTTPS Server
-
-Remote HTTPS mode is designed for multi-user deployments where MCP clients (Claude Code, VS Code, etc.) connect to a centralized server. The server acts as an OAuth proxy between clients and the Kiteworks API.
-
-> **Note:** The remote server does not have access to users' local files — uploads and downloads are not available in this mode.
-
----
+# Deployment Guide
 
 ## Contents
 
-1. [Create Kiteworks OAuth Application](#1-create-kiteworks-oauth-application)
-2. [Prepare File Structure](#2-prepare-file-structure)
-3. [systemd Service (Linux)](#3-systemd-service-linux)
-4. [Docker Compose](#4-docker-compose)
+1. [Enable MCP in Kiteworks](#1-enable-mcp-in-kiteworks)
+2. [Optional: Register custom OAuth Application](#2-optional-register-custom-oauth-application)
+3. [Prepare File Structure for Remote HTTPS Docker or Systemd deployment](#3-prepare-file-structure-for-remote-https-docker-or-systemd-deployment)
+4. [Systemd Service (Linux)](#4-systemd-service-linux)
+5. [Docker Compose](#5-docker-compose)
+
+**Local STDIO** mode is designed for single-user deployments, able to upload / download files locally. For this mode it is sufficient to only enable MCP and configure scopes in the Kiteworks Admin console.
+
+**Remote HTTPS** mode is designed for multi-user deployments where MCP clients (Claude Code, VS Code, etc.) connect to a centralized server.<br>
+The remote MCP server does not have access to users' local files — uploads and downloads are not available in this mode.
 
 ---
 
-## 1. Create Kiteworks OAuth Application
+## 1. Enable MCP in Kiteworks
+
+This enables the built-in, PKCE-enforced public-client OAuth app "Kiteworks MCP" with configurable scopes. It is used by default by both Local STDIO and Remote HTTPS deployments of the Kiteworks MCP Server.
+
+### Enable MCP
+
+1. In the Kiteworks Admin console, navigate to **Application Setup → Clients and Plugins → MCP** (beside SFTP Settings)
+2. Set the application to Enabled
+3. For a Remote HTTPS MCP server, configure the Redirect URL: `https://<your-mcp-server>:<port>/oauth/callback`
+4. Leave local mode enabled, which is the default. It permits the fixed local callback `http://localhost:9999/callback`, used by the Kiteworks MCP server running in Local STDIO mode. Turn it off only if you do not want users connecting from their own devices at all
+5. Review the **scopes**, see below
+6. Save
+
+### Configure Scopes
+
+Enabling the application turns on the scopes needed by the tools that ship enabled by
+default. Grant the rest only if you want the tools they unlock.
+
+| Resource | Scopes | Default | Enables |
+|----------|--------|---------|---------|
+| Files    | `CREATE`, `READ`, `UPDATE`, `DELETE` | Yes | File download, read, rename, move, copy, delete |
+| Folders  | `CREATE`, `READ`, `UPDATE`, `DELETE` | Yes | Folder browse, create, rename, move, delete; uploads; file requests; form creation |
+| Search   | `READ` | Yes | `search`, `search_files`, `search_folders` |
+| Users    | `READ` | Yes | Current user info, user lookup by email, LDAP search |
+| Mail     | `CREATE`, `READ`, `UPDATE` | Yes | Mail listing and counters; `compose_email`; `send_email` |
+| Admin    | `READ` | No | Admin user tools, shared mailboxes, admin activity, `list_user_profiles`, `assign_user_profile` |
+| Admin    | `CREATE` | No | `create_user` only, which also needs Admin `READ` |
+| Profiles | `CREATE` | No | All other user profile tools, including read-only ones such as `get_profile` |
+| Risk Policies | `READ` | No | `get_risk_policies` |
+| Tags     | `READ`, `CREATE` | No | Tag reference data for policies; `create_tag` |
+
+A scope you do not grant disables only the tools that require it. The server starts
+normally and hides them from `tools/list`, so removing `DELETE` from Files and Folders
+is enough to take deletion off the table. Withholding Admin `CREATE` keeps the rest of
+the admin tools while preventing new accounts from being provisioned; `create_user`
+cannot create administrators in any case, because the Kiteworks API ignores an admin
+role on that endpoint.
+
+Two cases where the scope is not the obvious one: uploads need Folders `CREATE` rather
+than Files `CREATE`, and the read-only profile tools (`get_profile`,
+`list_profile_users`, `get_profile_eligibility`) need Profiles `CREATE`, because that
+is the scope the Kiteworks API enforces on those endpoints.
+
+---
+
+## 2. Optional: Register custom OAuth Application
+
+No Kiteworks OAuth app registration is required by default. The MCP server uses a built-in, PKCE-enforced public-client OAuth app "Kiteworks MCP" with configurable scopes.
+
+If you want to configure multiple Kiteworks MCP Servers that expose different tools — for example, one MCP Server exposing Kiteworks user management tools only, and another exposing end-user tools for file and folder management — you need to register a custom OAuth application in Kiteworks for each MCP server. Then configure each MCP server to use it by supplying the corresponding Client ID and Secret.
 
 Create a custom OAuth application in the Kiteworks Admin Console:
 
@@ -26,25 +75,15 @@ Create a custom OAuth application in the Kiteworks Admin Console:
    - **Refresh Token**: Enabled
    - **Redirect URI**: `https://<your-mcp-server>:<port>/oauth/callback`
 4. Save the **Client Application ID** and **Client Secret Key**
-
-**Required Scopes:**
-
-| Resource | Scopes |
-|----------|--------|
-| Files    | `CREATE`, `READ`, `UPDATE`, `DELETE` |
-| Folders  | `CREATE`, `READ`, `UPDATE`, `DELETE` |
-| Search   | `READ` |
-| Users    | `READ` |
-
-> Remove `DELETE` scopes if you don't want to allow deleting files or folders.
+5. Configure Scopes
 
 ---
 
-## 2. Prepare File Structure
+## 3. Prepare File Structure for Remote HTTPS Docker or Systemd deployment
 
-Regardless of deployment method, you need the same set of directories and secrets.
+Regardless of deployment method (systemd or Docker), you need the same set of directories and secrets.
 
-### 2.1 Create Directories
+### 3.1 Create Directories
 
 ```bash
 mkdir -p secrets data conf
@@ -57,12 +96,18 @@ chmod 700 secrets data conf
 | `data/`    | Persistent credential storage (read-write) |
 | `conf/`    | Environment configuration file (read-only at runtime) |
 
-### 2.2 Generate Secrets
+### 3.2 Generate Secrets
 
 **RSA signing key** (JWT tokens, minimum 3072-bit for FIPS 140-3):
 ```bash
 openssl genrsa 3072 > secrets/token_sign.pem
 chmod 600 secrets/token_sign.pem
+```
+
+**Confirmation signing key** (destructive-tool confirmation tokens, 32-byte base64):
+```bash
+openssl rand -base64 32 > secrets/confirm_sign.key
+chmod 600 secrets/confirm_sign.key
 ```
 
 **Encryption key** (AES-256-GCM, 32-byte base64):
@@ -71,7 +116,7 @@ openssl rand -base64 32 > secrets/encryption.key
 chmod 600 secrets/encryption.key
 ```
 
-### 2.3 TLS Certificates
+### 3.3 TLS Certificates
 
 Place your TLS certificate and private key in the secrets directory:
 
@@ -85,15 +130,15 @@ chmod 600 secrets/tls_*.pem
 
 ---
 
-## 3. systemd Service (Linux)
+## 4. Systemd Service (Linux)
 
-### 3.1 Create Service User
+### 4.1 Create Service User
 
 ```bash
 sudo useradd -r -s /bin/false -d /home/mcp -m mcp
 ```
 
-### 3.2 Install Binary and Files
+### 4.2 Install Binary and Files
 
 ```bash
 sudo mkdir -p /home/mcp/kiteworks-mcp
@@ -106,22 +151,24 @@ sudo cp -r data secrets /home/mcp/kiteworks-mcp/
 sudo chown -R mcp:mcp /home/mcp/kiteworks-mcp
 ```
 
-### 3.3 Create .env
+### 4.3 Create .env
 
 Create `/home/mcp/kiteworks-mcp/.env`:
 ```bash
-KW_MCP_MODE=http
 KW_MCP_ADDRESS=:8443
 KW_MCP_PUBLIC_URL=https://mcp.example.com:8443
 
 KW_MCP_KITEWORKS_URL=https://kiteworks.example.com
-KW_MCP_OAUTH_CLIENT_ID=<client-id>
-KW_MCP_OAUTH_CLIENT_SECRET=<client-secret>
+
+# when using custom OAuth app
+# KW_MCP_OAUTH_CLIENT_ID=<client-id>
+# KW_MCP_OAUTH_CLIENT_SECRET=<client-secret>
 
 KW_MCP_STORAGE_TYPE=volume
 KW_MCP_STORAGE_PATH=/home/mcp/kiteworks-mcp/data
 
 KW_MCP_TOKEN_SIGN_KEY_FILE=/home/mcp/kiteworks-mcp/secrets/token_sign.pem
+KW_MCP_CONFIRM_SIGN_KEY_FILE=/home/mcp/kiteworks-mcp/secrets/confirm_sign.key
 KW_MCP_ENCRYPTION_KEY_FILE=/home/mcp/kiteworks-mcp/secrets/encryption.key
 
 KW_MCP_TLS_CERT=/home/mcp/kiteworks-mcp/secrets/tls_cert.pem
@@ -135,7 +182,9 @@ sudo chmod 600 /home/mcp/kiteworks-mcp/.env
 ```
 
 
-### 3.4 Install and Start Service
+### 4.4 Install and Start Service
+
+> **Privileged port:** If binding to a port below 1024 (e.g., `:443`), uncomment the `AmbientCapabilities` and `CapabilityBoundingSet` lines in the service file to grant `CAP_NET_BIND_SERVICE`.
 
 ```bash
 sudo cp dist/systemd/kiteworks-mcp.service /etc/systemd/system/
@@ -143,7 +192,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now kiteworks-mcp
 ```
 
-### 3.5 Verify
+### 4.5 Verify
 
 ```bash
 sudo systemctl status kiteworks-mcp
@@ -154,24 +203,26 @@ The service file ([`dist/systemd/kiteworks-mcp.service`](../dist/systemd/kitewor
 
 ---
 
-## 4. Docker Compose
+## 5. Docker Compose
 
-### 4.1 Create .env
+### 5.1 Create .env
 
 Create `conf/.env`:
 ```bash
-KW_MCP_MODE=http
 KW_MCP_ADDRESS=:8080
 KW_MCP_PUBLIC_URL=https://mcp.example.com:8080
 
 KW_MCP_KITEWORKS_URL=https://kiteworks.example.com
-KW_MCP_OAUTH_CLIENT_ID=<client-id>
-KW_MCP_OAUTH_CLIENT_SECRET=<client-secret>
+
+# when using custom OAuth app
+# KW_MCP_OAUTH_CLIENT_ID=<client-id>
+# KW_MCP_OAUTH_CLIENT_SECRET=<client-secret>
 
 KW_MCP_STORAGE_TYPE=volume
 KW_MCP_STORAGE_PATH=/data/credentials
 
 KW_MCP_TOKEN_SIGN_KEY_FILE=/run/secrets/token_sign_key
+KW_MCP_CONFIRM_SIGN_KEY_FILE=/run/secrets/confirm_sign_key
 KW_MCP_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key
 
 KW_MCP_TLS_CERT=/run/secrets/tls_cert
@@ -210,7 +261,7 @@ Set permissions:
 chmod 600 conf/.env
 ```
 
-### 4.2 Set Ownership
+### 5.2 Set Ownership
 
 The container runs as UID/GID `2000`:
 
@@ -218,7 +269,7 @@ The container runs as UID/GID `2000`:
 sudo chown -R 2000:2000 conf/ data/ secrets/
 ```
 
-### 4.3 docker-compose.yml
+### 5.3 docker-compose.yml
 
 ```yaml
 services:
@@ -238,6 +289,7 @@ services:
 
     ports:
       - "${KW_MCP_PORT:-8080}:8080"
+      - "${KW_MCP_DIAGNOSTICS_PORT:-9080}:9080"
     environment:
       - KW_MCP_ENV_FILE=/conf/.env
       # Uncomment to enable strict FIPS 140-3 mode
@@ -252,20 +304,22 @@ services:
 
     secrets:
       - token_sign_key
+      - confirm_sign_key
       - encryption_key
       - tls_cert
       - tls_key
     # Secrets are mounted at /run/secrets/<name> inside the container:
-    # ./secrets/token_sign.pem  → /run/secrets/token_sign_key  (KW_MCP_TOKEN_SIGN_KEY_FILE)
-    # ./secrets/encryption.key  → /run/secrets/encryption_key  (KW_MCP_ENCRYPTION_KEY_FILE)
-    # ./secrets/tls_cert.pem    → /run/secrets/tls_cert        (KW_MCP_TLS_CERT)
-    # ./secrets/tls_key.pem     → /run/secrets/tls_key         (KW_MCP_TLS_KEY)
+    # ./secrets/token_sign.pem   → /run/secrets/token_sign_key    (KW_MCP_TOKEN_SIGN_KEY_FILE)
+    # ./secrets/confirm_sign.key → /run/secrets/confirm_sign_key  (KW_MCP_CONFIRM_SIGN_KEY_FILE)
+    # ./secrets/encryption.key   → /run/secrets/encryption_key    (KW_MCP_ENCRYPTION_KEY_FILE)
+    # ./secrets/tls_cert.pem     → /run/secrets/tls_cert          (KW_MCP_TLS_CERT)
+    # ./secrets/tls_key.pem      → /run/secrets/tls_key           (KW_MCP_TLS_KEY)
 
     healthcheck:
       # HTTPS (skip verification for internal loopback check):
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "--no-check-certificate", "https://localhost:8080/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "--no-check-certificate", "https://localhost:9443/live"]
       # HTTP (when TLS is disabled behind reverse proxy):
-      #test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      #test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9080/live"]
       interval: 30s
       timeout: 3s
       start_period: 5s
@@ -277,6 +331,8 @@ services:
 secrets:
   token_sign_key:
     file: ./secrets/token_sign.pem
+  confirm_sign_key:
+    file: ./secrets/confirm_sign.key
   encryption_key:
     file: ./secrets/encryption.key
   tls_cert:
@@ -289,14 +345,14 @@ networks:
     driver: bridge
 ```
 
-### 4.4 Run and Verify
+### 5.4 Run and Verify
 
 ```bash
 docker pull ghcr.io/kiteworks/kiteworks-mcp:latest
 docker compose up -d
 docker compose ps
-# Use https:// if TLS is enabled, http:// if behind reverse proxy
-curl -k https://localhost:8080/health
+# Verify liveness via the diagnostics port (default: 9080 plain HTTP, 9443 TLS)
+curl http://localhost:9080/live
 ```
 
 ---

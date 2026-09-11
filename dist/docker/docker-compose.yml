@@ -18,6 +18,7 @@ services:
 
     ports:
       - "${KW_MCP_PORT:-8080}:8080"
+      - "${KW_MCP_DIAGNOSTICS_PORT:-9080}:9080"
     environment:
       - KW_MCP_ENV_FILE=/conf/.env
       # Uncomment to enable strict FIPS 140-3 mode
@@ -38,24 +39,27 @@ services:
 
     secrets:
       - token_sign_key
+      - confirm_sign_key
       - encryption_key
       - tls_cert
       - tls_key
     # Secrets are mounted at /run/secrets/<name> inside the container:
-    # ./secrets/token_sign.pem  → /run/secrets/token_sign_key  (KW_MCP_TOKEN_SIGN_KEY_FILE)
-    # ./secrets/encryption.key  → /run/secrets/encryption_key  (KW_MCP_ENCRYPTION_KEY_FILE)
-    # ./secrets/tls_cert.pem    → /run/secrets/tls_cert        (KW_MCP_TLS_CERT)
-    # ./secrets/tls_key.pem     → /run/secrets/tls_key         (KW_MCP_TLS_KEY)
+    # ./secrets/token_sign.pem   → /run/secrets/token_sign_key    (KW_MCP_TOKEN_SIGN_KEY_FILE)
+    # ./secrets/confirm_sign.key → /run/secrets/confirm_sign_key  (KW_MCP_CONFIRM_SIGN_KEY_FILE)
+    # ./secrets/encryption.key   → /run/secrets/encryption_key    (KW_MCP_ENCRYPTION_KEY_FILE)
+    # ./secrets/tls_cert.pem     → /run/secrets/tls_cert          (KW_MCP_TLS_CERT)
+    # ./secrets/tls_key.pem      → /run/secrets/tls_key           (KW_MCP_TLS_KEY)
     
     healthcheck:
+      # Health checks are served on the diagnostics port (default :9080 plain / :9443 TLS).
       # For HTTPS and custom certificates provide the Root CA chain or skip TLS verification (insecure):
-      # test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "--ca-certificate=ca_chain.pem", "https://host.domain:8080/health"]
-      # test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "--no-check-certificate", "https://host.domain:8080/health"]
+      # test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "--ca-certificate=ca_chain.pem", "https://host.domain:9443/live"]
+      # test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "--no-check-certificate", "https://host.domain:9443/live"]
       #
-      # For HTTP:
-      # test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      # For HTTP (default):
+      # test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9080/live"]
       #
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9080/live"]
       interval: 30s
       timeout: 3s
       start_period: 5s
@@ -67,6 +71,8 @@ services:
 secrets:
   token_sign_key:
     file: ./secrets/token_sign.pem
+  confirm_sign_key:
+    file: ./secrets/confirm_sign.key
   encryption_key:
     file: ./secrets/encryption.key
   tls_cert:

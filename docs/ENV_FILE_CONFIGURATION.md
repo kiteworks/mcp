@@ -51,7 +51,6 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 
 | **MCP Server** | Default | Description |
 |---|---|---|
-| `KW_MCP_MODE` | `http` | Server mode. Must be `http` for the `serve` command. |
 | `KW_MCP_ADDRESS` | `:8443` | Listen address (e.g. `:8080`, `0.0.0.0:443`). |
 | `KW_MCP_PUBLIC_URL` | — | **Required.** Public HTTPS URL for OAuth callbacks. Must use `https://`. |
 
@@ -60,6 +59,10 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 | `KW_MCP_TLS_DISABLED` | `false` | Disable TLS. **Only** when behind a TLS-terminating reverse proxy. |
 | `KW_MCP_TLS_CERT` | — | Path to TLS certificate PEM file. |
 | `KW_MCP_TLS_KEY` | — | Path to TLS private key PEM file. |
+
+| **Diagnostics Server** | Default | Description |
+|---|---|---|
+| `KW_MCP_DIAGNOSTICS_ADDRESS` | `:9080` (plain) / `:9443` (TLS) | Listen address for the diagnostics server serving `/live`, `/ready`, `/startup`, and `/metrics`. Runs on a separate port from the main MCP/OAuth server. |
 
 | **Reverse Proxy** | Default | Description |
 |---|---|---|
@@ -81,6 +84,7 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 | `KW_MCP_REFRESH_TOKEN_LIFETIME` | `2160h` (90d) | Refresh token lifetime. Range: `24h` – `8760h` (365 days). Forces re-authentication on expiry. |
 | `KW_MCP_TOKEN_CLOCK_SKEW` | `5m` | Clock skew tolerance for token validation. Range: `1s` – `15m`. |
 | `KW_MCP_REFRESH_TOKEN_GRACE_PERIOD` | `15m` | Grace period allowing retries with a used refresh token. Range: `1m` – `1h`. |
+| `KW_MCP_CONFIRM_SIGN_KEY_FILE` | — | Path to a base64 secret (≥ 32 bytes) signing destructive-tool confirmation tokens. Generate with `openssl rand -base64 32 > confirm_sign.key`. Must be identical across replicas. If unset, the JWT signing key is reused and rotating it invalidates outstanding confirmations. |
 
 | **Credentials Storage** | Default | Description |
 |---|---|---|
@@ -96,7 +100,8 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 
 | **MCP Tools** | Default | Description |
 |---|---|---|
-| `KW_MCP_DISABLE_DESTRUCTIVE_TOOLS` | `false` | When `true`, `move_file`, `delete_file`, `move_folder`, and `delete_folder` tools are not registered. |
+| `KW_MCP_DISABLE_DESTRUCTIVE_TOOLS` | `false` | When `true`, `move_file`, `copy_file`, `delete_file`, `move_folder`, and `delete_folder` tools are not registered. |
+| `KW_MCP_ENABLED_TOOLS` | — | Comma-separated allowlist of tool names to register. Empty or unset means all tools are enabled. A tool must pass both this check and `DISABLE_DESTRUCTIVE_TOOLS`. See [Available Tools](AVAILABLE_TOOLS.md) for valid names. Some tools are unreleased and stay unregistered even if allowlisted here. |
 
 | **CORS** | Default | Description |
 |---|---|---|
@@ -104,9 +109,10 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 
 | **Rate Limiting** | Default | Description |
 |---|---|---|
-| `KW_MCP_RATE_LIMIT_GLOBAL` | `100` | Max requests/second globally. |
-| `KW_MCP_RATE_LIMIT_PER_USER` | `10` | Max requests/second per user. |
-| `KW_MCP_RATE_LIMIT_PER_SESSION` | `5` | Max requests/second per session. |
+| `KW_MCP_RATE_LIMIT_GLOBAL` | `100` | Max requests/second globally. Applied before authentication, so it covers every endpoint. |
+| `KW_MCP_RATE_LIMIT_PER_IP` | `30` | Max requests/second per client IP, before authentication — this is what meters rejected bearer tokens, discovery and 404s. Keep above `PER_USER`: one IP can front many users behind NAT. |
+| `KW_MCP_RATE_LIMIT_PER_USER` | `10` | Max requests/second per user. Applied after authentication. |
+| `KW_MCP_RATE_LIMIT_PER_CLIENT` | `5` | Max requests/second per OAuth client (registration/installation). Applied after authentication. |
 
 | **Timeouts** | Default | Description |
 |---|---|---|

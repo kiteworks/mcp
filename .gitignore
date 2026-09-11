@@ -5,7 +5,6 @@ cmd/scratch
 .DS_Store
 *.exe
 bin/
-vendor/
 .gocache/
 .tmp
 .serena

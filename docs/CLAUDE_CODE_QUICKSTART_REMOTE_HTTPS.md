@@ -5,13 +5,25 @@ This guide will help you connect Claude Code to your Kiteworks MCP Server, runni
 ## Prerequisites
 
 1. **Kiteworks Instance**: Access to a Kiteworks instance
-2. **OAuth Application**: A custom OAuth app created in Kiteworks Admin UI
+2. **MCP Enabled in Kiteworks**: A Kiteworks administrator has enabled the built-in **Kiteworks MCP** application
 3. **MCP Server**: Kiteworks MCP Server installed and running in Remote HTTPS mode
 4. **Claude Code**: Claude Code installed
 
-## Step 1: Configure Kiteworks OAuth Application
+## Step 1: Enable MCP in Kiteworks
 
-In the Kiteworks Admin UI, create a custom OAuth application:
+1. In the Kiteworks Admin console, navigate to **Application Setup → Clients and Plugins → MCP** (beside SFTP Settings)
+2. Set the application to Enabled
+3. Configure the Redirect URL: `https://your-mcp-server.example.com/oauth/callback`
+4. Review the **scopes** — they determine which tools the server exposes. See [Configure Scopes](DEPLOYMENT_GUIDE.md#configure-scopes) for what each scope enables
+5. Save
+
+Local mode can stay enabled, which is the default. It only permits the local callback used by Local STDIO clients and does not affect this Remote HTTPS setup.
+
+## Step 2: Optional — Register a custom OAuth Application
+
+Skip this step unless you run several Kiteworks MCP Servers that must expose different tool sets — for example, one server with user management tools only and another with end-user file and folder tools. In that case, register a custom OAuth application per server and configure each server with its own Client ID and Secret.
+
+In the Kiteworks Admin Console:
 
 1. Navigate to **Application Setup → Clients and Plugins → API**
 2. Click **Create Custom Application**
@@ -19,10 +31,11 @@ In the Kiteworks Admin UI, create a custom OAuth application:
    - **Authorization Code Flow**: Enabled
    - **Refresh Token**: Enabled
    - **Redirect URI**: `https://your-mcp-server.example.com/oauth/callback`
-   - **Scopes**: Files (CREATE, READ, UPDATE, DELETE), Folders (CREATE, READ, UPDATE, DELETE), Search (READ), Users (READ)
-4. Save the **Client Application ID** and **Client Secret Key**
+   - **Scopes**: Files (CREATE, READ, UPDATE, DELETE), Folders (CREATE, READ, UPDATE, DELETE), Search (READ), Users (READ), Mail (CREATE, READ, UPDATE)
+   - **Optional scopes**: Admin (READ) for the admin user, shared mailbox, and activity tools, plus Admin (CREATE) for `create_user`; Profiles (CREATE) for the profile tools, including read-only ones such as `get_profile` and `list_profile_users`; Risk Policies (READ) and Tags (READ, plus CREATE for `create_tag`) for the risk policy and tag tools. See [Configure Scopes](DEPLOYMENT_GUIDE.md#configure-scopes) for what each scope enables.
+4. Save the **Client Application ID** and **Client Secret Key**, then set them as `KW_MCP_OAUTH_CLIENT_ID` and `KW_MCP_OAUTH_CLIENT_SECRET` in Step 3
 
-## Step 2: Configure MCP Server Environment Variables
+## Step 3: Configure MCP Server Environment Variables
 
 ### Generate Security Keys
 
@@ -32,6 +45,10 @@ Generate the required security keys:
 # Generate RSA private key for JWT signing (minimum 3072-bit for FIPS 140-3)
 openssl genrsa 3072 > token_sign.pem
 chmod 600 token_sign.pem
+
+# Generate confirmation token signing key (32-byte base64)
+openssl rand -base64 32 > confirm_sign.key
+chmod 600 confirm_sign.key
 
 # Generate encryption key (32-byte base64)
 # Linux/macOS
@@ -47,7 +64,6 @@ Create a `.env` file in your project directory:
 
 ```bash
 # Server Configuration
-KW_MCP_MODE=http
 KW_MCP_ADDRESS=:8080
 KW_MCP_PUBLIC_URL=https://your-mcp-server.example.com
 
@@ -55,14 +71,18 @@ KW_MCP_PUBLIC_URL=https://your-mcp-server.example.com
 KW_MCP_TLS_CERT=/path/to/cert.pem
 KW_MCP_TLS_KEY=/path/to/key.pem
 
-# OAuth Configuration (from Step 1)
+# Kiteworks Configuration
 KW_MCP_KITEWORKS_URL=https://your.kiteworks.domain
-KW_MCP_OAUTH_CLIENT_ID=your-client-id
-KW_MCP_OAUTH_CLIENT_SECRET=your-client-secret
+
+# Only when using a custom OAuth application (from Step 2)
+# KW_MCP_OAUTH_CLIENT_ID=your-client-id
+# KW_MCP_OAUTH_CLIENT_SECRET=your-client-secret
 
 # Token Security Configuration
 # RSA private key for JWT signing (RS256, minimum 3072-bit)
 KW_MCP_TOKEN_SIGN_KEY_FILE=/path/to/token_sign.pem
+# Signing key for destructive-tool confirmation tokens (32-byte base64)
+KW_MCP_CONFIRM_SIGN_KEY_FILE=/path/to/confirm_sign.key
 # Access token lifetime (default: 24h)
 KW_MCP_ACCESS_TOKEN_LIFETIME=24h
 # Refresh token lifetime (default: 90d)
@@ -83,7 +103,7 @@ icacls .env /inheritance:r /grant:r "%USERNAME%:F"
 chmod 600 .env
 ```
 
-## Step 3: Start the MCP Server
+## Step 4: Start the MCP Server
 
 Start the MCP server:
 
@@ -102,7 +122,7 @@ INFO: Address: 0.0.0.0:8443
 INFO: Public URL: https://your-mcp-server.example.com
 ```
 
-## Step 4: Add MCP Server to Claude Code CLI
+## Step 5: Add MCP Server to Claude Code CLI
 
 Add your Kiteworks MCP server using the Claude Code CLI:
 
@@ -116,7 +136,7 @@ This command:
 - Configures it to use HTTP transport (uses HTTPS if URL starts with https://)
 - Points to your MCP server endpoint
 
-## Step 5: Authenticate with Kiteworks
+## Step 6: Authenticate with Kiteworks
 
 ### Trust Custom TLS Certificates (if applicable)
 
