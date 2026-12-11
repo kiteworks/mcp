@@ -35,28 +35,56 @@ default. Grant the rest only if you want the tools they unlock.
 
 | Resource | Scopes | Default | Enables |
 |----------|--------|---------|---------|
-| Files    | `CREATE`, `READ`, `UPDATE`, `DELETE` | Yes | File download, read, rename, move, copy, delete |
-| Folders  | `CREATE`, `READ`, `UPDATE`, `DELETE` | Yes | Folder browse, create, rename, move, delete; uploads; file requests; form creation |
-| Search   | `READ` | Yes | `search`, `search_files`, `search_folders` |
-| Users    | `READ` | Yes | Current user info, user lookup by email, LDAP search |
-| Mail     | `CREATE`, `READ`, `UPDATE` | Yes | Mail listing and counters; `compose_email`; `send_email` |
-| Admin    | `READ` | No | Admin user tools, shared mailboxes, admin activity, `list_user_profiles`, `assign_user_profile` |
-| Admin    | `CREATE` | No | `create_user` only, which also needs Admin `READ` |
-| Profiles | `CREATE` | No | All other user profile tools, including read-only ones such as `get_profile` |
-| Risk Policies | `READ` | No | `get_risk_policies` |
-| Tags     | `READ`, `CREATE` | No | Tag reference data for policies; `create_tag` |
+| Files    | `CREATE`, `READ`, `UPDATE`, `DELETE` | Yes | File download, read, rename, move, copy, delete; `list_folder_or_file_activity` and `list_folder_or_file_access` (with Folders `READ`) |
+| Folders  | `CREATE`, `READ`, `UPDATE`, `DELETE` | Yes | Folder browse, create, rename, move, delete; uploads; file requests; form creation; `list_folder_or_file_activity` and `list_folder_or_file_access` (with Files `READ`) |
+| Uploads  | `CREATE` | Yes | File content for uploads, `create_file_from_content` and form creation (with Folders `CREATE`) |
+| Search   | `READ` | Yes | `search_files_and_folders` |
+| Users    | `READ` | Yes | Current user info, user lookup by email, LDAP search; `compose_email` and `create_form` (with their Mail or Folders scopes) |
+| Mail     | `CREATE`, `READ`, `UPDATE` | Yes | Mail listing and counters; `compose_email`; `send_email`; `get_email_tracking`; `list_email_tracking` (with Shared Mailboxes `READ`) |
+| Activities | `READ` | No | `list_my_activity` (with Users `READ`) |
+| Shared Mailboxes | `READ` | No | `list_email_tracking`, which also needs Mail `READ` |
+| Admin    | `READ` | No | `search_users`, `get_user`, `list_shared_mailboxes`, `search_audit_log`, and the read-only user profile tools (`list_user_profiles`, `get_user_profile`, `list_users_in_profile`, `check_user_profile_mapping`). With `compact=false`, `search_audit_log` puts email subjects, recipients, file names, host, user agent and client device of all users into the LLM context |
+| Admin    | `CREATE` | No | `create_user`, `reset_user_totp`, `create_shared_mailbox` |
+| Admin    | `UPDATE` | No | `update_user`, `assign_users_to_profile` |
+| Admin    | `DELETE` | No | `delete_shared_mailbox` |
+| Admin    | all (`*`) | No | `update_shared_mailbox_members`, which uses `PATCH`; the console grants that only with all Admin operations |
+| Profiles | `CREATE` | No | `create_user_profile` |
+| Risk Policies | `READ` | No | `list_risk_policies` |
+| Tags     | `READ`, `CREATE` | No | Tag reference data for policies; `create_security_tag` |
+
+Every Admin write tool also needs Admin `READ`, to name users and profiles in its confirmation prompt.
+`request_file_upload` needs Folders `READ` as well as `CREATE`, to name the folder in its confirmation prompt.
 
 A scope you do not grant disables only the tools that require it. The server starts
 normally and hides them from `tools/list`, so removing `DELETE` from Files and Folders
-is enough to take deletion off the table. Withholding Admin `CREATE` keeps the rest of
-the admin tools while preventing new accounts from being provisioned; `create_user`
-cannot create administrators in any case, because the Kiteworks API ignores an admin
-role on that endpoint.
+is enough to take deletion off the table (it also removes `manage_folder_or_file_access`, which
+needs every Files and Folders method because one tool adds, changes and removes access). Withholding Admin `CREATE` prevents new
+accounts from being provisioned (and removes `reset_user_totp` and
+`create_shared_mailbox`); `create_user` cannot create administrators in any case,
+because the Kiteworks API ignores an admin role on that endpoint.
 
-Two cases where the scope is not the obvious one: uploads need Folders `CREATE` rather
-than Files `CREATE`, and the read-only profile tools (`get_profile`,
-`list_profile_users`, `get_profile_eligibility`) need Profiles `CREATE`, because that
-is the scope the Kiteworks API enforces on those endpoints.
+Cases where the scope is not the obvious one: uploads need Folders `CREATE` and
+Uploads `CREATE` rather than Files `CREATE`; moving a file or folder needs `CREATE`
+rather than `UPDATE`, because Kiteworks moves with a `POST`; and the user profile
+tools other than `create_user_profile` use Admin scopes, because Kiteworks serves
+them under `/rest/admin/profiles`.
+
+After changing scopes in Kiteworks, users have to sign in again for them to apply.
+
+### Re-authentication
+
+A user idle for longer than the Kiteworks application's refresh token lifetime (7 days by
+default, set per application in the Kiteworks Admin console), or whose sessions an
+administrator revoked, has to sign in again; `KW_MCP_REFRESH_TOKEN_LIFETIME` only limits the
+MCP server's own token and cannot extend the Kiteworks one.
+
+### Sign-in confirmation
+
+When an MCP client's redirect URI is not on the user's own machine (`localhost`, `127.0.0.1`
+or `[::1]`), for example a web-hosted client, the user sees a page naming the site that
+will get access after signing in to Kiteworks, and has to continue or cancel. Clients
+with a loopback redirect URI, such as Claude Code, Cursor and VS Code, are not affected.
+A sign-in opened at `/oauth/start` without a client must be finished in the same browser.
 
 ---
 
@@ -98,22 +126,25 @@ chmod 700 secrets data conf
 
 ### 3.2 Generate Secrets
 
-**RSA signing key** (JWT tokens, minimum 3072-bit for FIPS 140-3):
-```bash
-openssl genrsa 3072 > secrets/token_sign.pem
-chmod 600 secrets/token_sign.pem
-```
+| Secret | File | Requirement |
+|---|---|---|
+| JWT signing key | `token_sign.pem` | RSA, 4096 bits recommended (minimum 3072) |
+| Confirmation signing key | `confirm_sign.key` | 32 random bytes, base64 |
+| Encryption key | `encryption.key` | 32 random bytes, base64 |
 
-**Confirmation signing key** (destructive-tool confirmation tokens, 32-byte base64):
 ```bash
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out secrets/token_sign.pem
 openssl rand -base64 32 > secrets/confirm_sign.key
-chmod 600 secrets/confirm_sign.key
+openssl rand -base64 32 > secrets/encryption.key
 ```
 
-**Encryption key** (AES-256-GCM, 32-byte base64):
-```bash
-openssl rand -base64 32 > secrets/encryption.key
-chmod 600 secrets/encryption.key
+On Windows without OpenSSL, generate each random secret in PowerShell:
+
+```powershell
+$b = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+[Convert]::ToBase64String($b)
 ```
 
 ### 3.3 TLS Certificates
@@ -126,7 +157,38 @@ cp /path/to/key.pem  secrets/tls_key.pem
 chmod 600 secrets/tls_*.pem
 ```
 
+Use an RSA key (4096 bits recommended, minimum 3072) or an ECDSA P-384 key, with no ECDSA P-256 key anywhere in the chain. From March 15, 2027, Chrome warns on chains with a P-256 CA key. The same applies to your Kiteworks web UI certificate.
+
+Generate the key and a certificate signing request (CSR) for your CA:
+
+```bash
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out secrets/tls_key.pem
+openssl req -new -key secrets/tls_key.pem -subj "/CN=mcp.example.com" \
+  -addext "subjectAltName=DNS:mcp.example.com" -out tls.csr
+```
+
+With certbot, use `--key-type rsa --rsa-key-size 4096` or `--key-type ecdsa --elliptic-curve secp384r1`.
+
+To check a chain's key types (`id-ecPublicKey, 256 (bit)` on a CA entry means P-256):
+
+```bash
+openssl s_client -connect mcp.example.com:443 -showcerts </dev/null 2>/dev/null | grep -E '^ *[0-9]+ s:|a:PKEY'
+```
+
 > **Reverse proxy alternative:** If TLS is terminated by a reverse proxy, skip the TLS files and set `KW_MCP_TLS_DISABLED=true` in your `.env` (see [Reverse Proxy](#reverse-proxy)).
+
+### 3.4 Post-Quantum Key Exchange
+
+All connections use TLS 1.3 with hybrid post-quantum (ML-KEM) key exchange, also in FIPS 140-3 mode. `KW_MCP_TLS_PQC` sets the level for MCP clients, `KW_MCP_KITEWORKS_TLS_PQC` for connections to Kiteworks. Both default to `prefer`.
+
+| Level | Key exchange |
+|---|---|
+| `compat` | Go's defaults, including plain P-256 and X25519 |
+| `prefer` | ML-KEM hybrids, with P-384 as the only fallback |
+| `require` | ML-KEM hybrids only |
+
+The server logs the group negotiated with Kiteworks at startup, and with `KW_MCP_LOG_LEVEL=debug` the group of every connection. Before choosing `require`, check that clients, health checkers and Kiteworks show `post_quantum=true`.
 
 ---
 
@@ -369,6 +431,10 @@ KW_MCP_PROXY_TRUSTED_IPS=127.0.0.1,::1,<proxy IP>
 
 `KW_MCP_PUBLIC_URL` must still be the external HTTPS URL used by clients.
 
+The proxy must pass `Cookie` and `Set-Cookie` headers through unchanged.
+
+The proxy handles client TLS, so its certificate follows [3.3 TLS Certificates](#33-tls-certificates). The examples match the `prefer` level and need OpenSSL 3.5 or later.
+
 ### nginx
 
 ```nginx
@@ -382,8 +448,8 @@ server {
 
     ssl_certificate /path/to/cert.pem;
     ssl_certificate_key /path/to/key.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_protocols TLSv1.3;
+    ssl_ecdh_curve X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:secp384r1;
 
     location / {
         proxy_pass http://kiteworks-mcp;
@@ -412,7 +478,8 @@ server {
     SSLEngine on
     SSLCertificateFile /path/to/cert.pem
     SSLCertificateKeyFile /path/to/key.pem
-    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLProtocol -all +TLSv1.3
+    SSLOpenSSLConfCmd Groups X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:secp384r1
 
     ProxyPreserveHost On
     ProxyPass / http://localhost:8080/ flushpackets=on

@@ -13,7 +13,8 @@ bin/
 .github/instructions/snyk_rules.instructions.md
 
 .vscode
-.claude
+.claude/*
+!.claude/skills/
 plans/
 
 # Test artifacts

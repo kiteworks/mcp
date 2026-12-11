@@ -31,31 +31,35 @@ In the Kiteworks Admin Console:
    - **Authorization Code Flow**: Enabled
    - **Refresh Token**: Enabled
    - **Redirect URI**: `https://your-mcp-server.example.com/oauth/callback`
-   - **Scopes**: Files (CREATE, READ, UPDATE, DELETE), Folders (CREATE, READ, UPDATE, DELETE), Search (READ), Users (READ), Mail (CREATE, READ, UPDATE)
-   - **Optional scopes**: Admin (READ) for the admin user, shared mailbox, and activity tools, plus Admin (CREATE) for `create_user`; Profiles (CREATE) for the profile tools, including read-only ones such as `get_profile` and `list_profile_users`; Risk Policies (READ) and Tags (READ, plus CREATE for `create_tag`) for the risk policy and tag tools. See [Configure Scopes](DEPLOYMENT_GUIDE.md#configure-scopes) for what each scope enables.
+   - **Scopes**: Files (CREATE, READ, UPDATE, DELETE), Folders (CREATE, READ, UPDATE, DELETE), Uploads (CREATE), Search (READ), Users (READ), Mail (CREATE, READ, UPDATE)
+   - **Optional scopes**: Admin (READ) for the read-only admin user, shared mailbox, audit log and user profile tools, plus Admin (CREATE, UPDATE, DELETE) for the admin write tools and all Admin operations for `update_shared_mailbox_members`; Profiles (CREATE) for `create_user_profile`; Risk Policies (READ) and Tags (READ, plus CREATE for `create_security_tag`) for the risk policy and tag tools; Shared Mailboxes (READ) for `list_email_tracking`. See [Configure Scopes](DEPLOYMENT_GUIDE.md#configure-scopes) for what each scope enables.
 4. Save the **Client Application ID** and **Client Secret Key**, then set them as `KW_MCP_OAUTH_CLIENT_ID` and `KW_MCP_OAUTH_CLIENT_SECRET` in Step 3
 
 ## Step 3: Configure MCP Server Environment Variables
 
 ### Generate Security Keys
 
-Generate the required security keys:
+Generate the required security keys (requirements in [Generate Secrets](DEPLOYMENT_GUIDE.md#32-generate-secrets)):
 
 ```bash
-# Generate RSA private key for JWT signing (minimum 3072-bit for FIPS 140-3)
-openssl genrsa 3072 > token_sign.pem
-chmod 600 token_sign.pem
+umask 077
 
-# Generate confirmation token signing key (32-byte base64)
+# JWT signing key (RSA)
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out token_sign.pem
+
+# Confirmation token signing key
 openssl rand -base64 32 > confirm_sign.key
-chmod 600 confirm_sign.key
 
-# Generate encryption key (32-byte base64)
-# Linux/macOS
+# Encryption key
 openssl rand -base64 32
+```
 
-# Windows (PowerShell)
-[Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Minimum 0 -Maximum 256 }))
+On Windows without OpenSSL, generate each random secret in PowerShell:
+
+```powershell
+$b = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+[Convert]::ToBase64String($b)
 ```
 
 ### Create .env File
@@ -79,7 +83,7 @@ KW_MCP_KITEWORKS_URL=https://your.kiteworks.domain
 # KW_MCP_OAUTH_CLIENT_SECRET=your-client-secret
 
 # Token Security Configuration
-# RSA private key for JWT signing (RS256, minimum 3072-bit)
+# RSA private key for JWT signing (RS256)
 KW_MCP_TOKEN_SIGN_KEY_FILE=/path/to/token_sign.pem
 # Signing key for destructive-tool confirmation tokens (32-byte base64)
 KW_MCP_CONFIRM_SIGN_KEY_FILE=/path/to/confirm_sign.key
@@ -246,7 +250,7 @@ Once connected, you can ask Claude Code to:
 - ✅ **OAuth 2.1 with PKCE and DCR**: Industry-standard secure authentication prevents code interception
 - ✅ **Encrypted Storage**: All credentials encrypted at rest using AES-256-GCM (FIPS 140-3 compliant)
 - ✅ **Secure Tokens**: Cryptographically signed JWT tokens with automatic rotation
-- ✅ **TLS Required**: All connections encrypted with TLS 1.3+ and post-quantum hybrid key exchange (X25519+ML-KEM-768)
+- ✅ **TLS Required**: All connections encrypted with TLS 1.3+ and post-quantum hybrid ML-KEM key exchange
 - ✅ **FIPS 140-3**: Full compliance when run with `GODEBUG=fips140=only`
 - ✅ **Session Security**: Automatic session expiration and replay attack protection
 

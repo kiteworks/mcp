@@ -64,7 +64,7 @@ Add to your configuration:
 **Optional flags:**
 - Approve a folder for file transfers: `--allow-dir ~/Documents` (repeat for more; defaults to the working directory)
 - Custom CA certificate: `--ca-cert /path/to/ca_chain.pem`
-- Enable move/delete tools: `--enable-destructive-tools` (disabled by default)
+- Enable destructive tools (move, delete, send email, change access, admin actions, overwrite local files): `--enable-destructive-tools` (disabled by default)
 
 **Important:** Restart Claude Desktop after configuration changes.
 
@@ -104,7 +104,7 @@ claude mcp add --transport stdio kiteworks /path/to/kiteworks-mcp start https://
 
 ## Building from Source
 
-If you're building the MCP server from source instead of using official builds, you'll need to complete a one-time OAuth login. By default this uses a built-in public-client OAuth app and needs no setup — the steps below are only needed if you want to register and use your own custom OAuth application.
+A build from source signs in the same way as the official builds: with the built-in public-client OAuth app, which needs no setup. The steps below are only needed if you want to register and use your own custom OAuth application.
 
 ### OAuth Application Setup (optional, for a custom OAuth app)
 
@@ -122,19 +122,25 @@ Create a custom OAuth application in your Admin Console (Application Setup → C
 **Required Scopes:**
 - Files: `CREATE`, `READ`, `UPDATE`, `DELETE`
 - Folders: `CREATE`, `READ`, `UPDATE`, `DELETE`
+- Uploads: `CREATE`
 - Search: `READ`
 - Users: `READ`
 
 Optional — grant these only for the corresponding tools:
-- Admin: `READ` — admin user tools, shared mailboxes, admin activity log, `list_user_profiles`
-- Admin: `CREATE` — `create_user` only, which also needs Admin `READ`
-- Profiles: `CREATE` — the remaining profile tools, including the read-only ones
-  (`get_profile`, `list_profile_users`, `get_profile_eligibility`), which the
-  Kiteworks API gates on this scope
+- Admin: `READ` — `search_users`, `get_user`, `list_shared_mailboxes`, the audit log,
+  and the read-only user profile tools (`list_user_profiles`, `get_user_profile`,
+  `list_users_in_profile`, `check_user_profile_mapping`)
+- Admin: `CREATE` — `create_user`, `reset_user_totp`, `create_shared_mailbox`
+- Admin: `UPDATE` — `update_user`, `assign_users_to_profile`
+- Admin: `DELETE` — `delete_shared_mailbox`
+- Admin: all operations — `update_shared_mailbox_members` (it uses `PATCH`)
+- Every Admin write tool also needs Admin `READ`, to name users and profiles in its
+  confirmation prompt
+- Profiles: `CREATE` — `create_user_profile`
 - RiskPolicies: `CREATE`, `READ`, `UPDATE`, `DELETE` — risk policy tools; `READ` also
   covers Secure Data Forms
 - Tags: `READ` (policies reference tags to resolve names to IDs), plus `CREATE` for
-  the `create_tag` tool
+  the `create_security_tag` tool
 
 A scope you don't grant disables only the tools that need it; the server still starts.
 
@@ -169,6 +175,8 @@ By default the token is not persisted, so `kiteworks-mcp start` runs a quick OAu
 ```bash
 ./kiteworks-mcp login --persist-token https://your.kiteworks.domain
 ```
+
+`start` accepts the same flag, for MCP clients that launch the server without a separate login. To delete the stored tokens, run `./kiteworks-mcp remove https://your.kiteworks.domain`.
 
 ## Testing with MCP Inspector
 

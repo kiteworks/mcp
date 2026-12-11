@@ -24,7 +24,7 @@ The Kiteworks MCP Server enables Large Language Model (LLM) applications to secu
 *Security & Platform:*
 - **OAuth 2.1 Security:** Dynamic Client Registration, Authorization Code flow with PKCE, JWT access and refresh tokens with automatic refresh
 - **FIPS 140-3 Mode:** AES-256-GCM encryption, RSA Signature with SHA-256, TLS 1.3 with NIST-approved curves
-- **Quantum-resistant forward secrecy:** Hybrid X25519+ML-KEM-768 key exchange for TLS (FIPS 203)
+- **Quantum-resistant forward secrecy:** Hybrid ML-KEM key exchange for TLS (FIPS 203), also in FIPS 140-3 mode
 - **Rate Limiting:** Configurable limits at global, per-user, and per-session levels
 - **Cross-Platform:** Native binaries for Windows, Linux, and macOS, plus a Docker container image
 
@@ -46,7 +46,9 @@ The Kiteworks MCP Server does not expose credentials or security tokens to the L
 
 In **Remote HTTPS mode**, Kiteworks authentication tokens stay on the server, stored in an encrypted credential store, and never reach the agent's machine.
 
-In **Local STDIO mode**, by default the Kiteworks authentication token is **not persisted** — it is held in memory only for the life of the server process. This keeps the token out of reach of the agent, so it cannot bypass the MCP Server to call Kiteworks APIs directly. The trade-off is that the server runs a quick OAuth flow each time it starts. For trusted environments and trusted agents, you can opt in to non-interactive restarts with `kiteworks-mcp login --persist-token`, which caches the rotating refresh token in your operating system's encrypted keychain so subsequent starts reuse it without a browser prompt.
+In **Local STDIO mode**, by default the Kiteworks authentication token is **not persisted** — it is held in memory only for the life of the server process. You sign in through the browser each time the server starts; the server answers its host straight away, and tool calls report that the sign-in is pending until you finish it. If the sign-in fails or times out, the next tool call opens a new one.
+
+With `--persist-token` on `kiteworks-mcp login` or `kiteworks-mcp start`, the refresh token is stored in your operating system's keychain instead. The server saves each rotation of it, so later starts sign in without a browser prompt until the token expires or is revoked. The token is not passed to the LLM through MCP tools, but other programs running as you can read it from the keychain, so only use this on a computer and user account you trust. The Claude Desktop extension (`.mcpb`) starts the server with `--persist-token`. Kiteworks refresh tokens are single-use, so if two `kiteworks-mcp start` processes for the same server (for example Claude Desktop and Claude Code) share the stored token, one of them may ask you to sign in again. To delete the stored tokens, run `kiteworks-mcp remove https://your.kiteworks.domain`.
 
 In Local STDIO mode, the Kiteworks MCP Server does not make the data it transfers available to the LLM (in the LLM context). <br>
 Separate tools are available for loading small text files into the LLM context.
@@ -83,9 +85,9 @@ The MCP protocol by nature is a "command channel". In STDIO mode, the Kiteworks 
 - Download the .mcpb package
 - In Claude Desktop, click on your User name at the bottom left and select Settings -> Extensions -> Advanced Settings
 - Click Install Extension and browse for the .mcpb file and follow the instructions on the screen
-- Enter your Kiteworks URL and accept the data terms
+- Enter your Kiteworks URL
 
-On first start, a browser window will open and you will be prompted to enter your Kiteworks credentials.<br>
+On first start, a browser window will open and you will be prompted to enter your Kiteworks credentials and accept the data access terms.<br>
 Due to Claude's active development, it may have bugs and require you to restart Claude Desktop.
 
 ### Claude Code
@@ -102,7 +104,7 @@ Start Claude Code and type /mcp. Select kiteworks and authenticate in your Kitew
 
 **Optional flags:** you can add them after the "start" command
 - Approve a folder for file transfers: `--allow-dir /path/to/folder` (repeat for more; defaults to the working directory)
-- Enable move/delete tools: `--enable-destructive-tools` (disabled by default)
+- Enable destructive tools (move, delete, send email, change access, admin actions, overwrite local files): `--enable-destructive-tools` (disabled by default)
 - If Kiteworks uses custom CA certificates: `--ca-cert /path/to/ca_chain.pem`
 
 ```bash
@@ -152,6 +154,13 @@ And the allowlist governs this server only — anything else running as the same
 high-security deployments, run the server inside an **OS-level sandbox** (a container with only the approved
 directories mounted, macOS Seatbelt, or bubblewrap) as an outer layer, as the MCP security guidance
 recommends.
+
+### Message Trace
+
+Set `KW_MCP_STDIO_TRACE=true` in the environment of `kiteworks-mcp start` to write every MCP message to stderr
+while debugging. It is off by default because messages carry file contents and mail bodies, and MCP hosts such
+as Claude Desktop keep stderr in their log files. The variable is read from the process environment only, not
+from a `.env` file, and the Claude Desktop extension does not set it.
 
 
 ### Visual Studio Code

@@ -118,7 +118,8 @@ kiteworks-mcp/
 ├── kiteworks-mcp          # Binary
 ├── .env (or conf/.env)    # Configuration (chmod 600)
 ├── secrets/
-│   ├── token_sign.pem     # RSA ≥3072-bit signing key (chmod 600)
+│   ├── token_sign.pem     # RSA JWT signing key (chmod 600)
+│   ├── confirm_sign.key   # Confirmation token signing key (chmod 600)
 │   ├── encryption.key     # AES-256 encryption key (chmod 600)
 │   ├── tls_cert.pem       # TLS certificate (chmod 600)
 │   └── tls_key.pem        # TLS private key (chmod 600)

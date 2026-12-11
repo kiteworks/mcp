@@ -59,6 +59,8 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 | `KW_MCP_TLS_DISABLED` | `false` | Disable TLS. **Only** when behind a TLS-terminating reverse proxy. |
 | `KW_MCP_TLS_CERT` | — | Path to TLS certificate PEM file. |
 | `KW_MCP_TLS_KEY` | — | Path to TLS private key PEM file. |
+| `KW_MCP_TLS_PQC` | `prefer` | Post-quantum key exchange for MCP clients: `compat`, `prefer` or `require`. See [Post-Quantum Key Exchange](DEPLOYMENT_GUIDE.md#34-post-quantum-key-exchange). |
+| `KW_MCP_KITEWORKS_TLS_PQC` | `prefer` | The same, for connections to Kiteworks. |
 
 | **Diagnostics Server** | Default | Description |
 |---|---|---|
@@ -79,7 +81,7 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 
 | **MCP JWT Token Security** | Default | Description |
 |---|---|---|
-| `KW_MCP_TOKEN_SIGN_KEY_FILE` | — | **Required.** Path to RSA private key PEM for JWT signing (RS256, ≥ 3072-bit). Generate with `openssl genrsa 3072 > token_sign.pem`. |
+| `KW_MCP_TOKEN_SIGN_KEY_FILE` | — | **Required.** Path to RSA private key PEM for JWT signing (RS256). See [Generate Secrets](DEPLOYMENT_GUIDE.md#32-generate-secrets) for the required size and command. |
 | `KW_MCP_ACCESS_TOKEN_LIFETIME` | `24h` | Access token lifetime. Range: `1h` – `168h` (7 days). |
 | `KW_MCP_REFRESH_TOKEN_LIFETIME` | `2160h` (90d) | Refresh token lifetime. Range: `24h` – `8760h` (365 days). Forces re-authentication on expiry. |
 | `KW_MCP_TOKEN_CLOCK_SKEW` | `5m` | Clock skew tolerance for token validation. Range: `1s` – `15m`. |
@@ -88,7 +90,7 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 
 | **Credentials Storage** | Default | Description |
 |---|---|---|
-| `KW_MCP_STORAGE_TYPE` | `keychain` | `keychain` (local/stdio) or `volume` (Docker / multi-user). |
+| `KW_MCP_STORAGE_TYPE` | — | Required: `volume`. Remote MCP fails to start with any other value. |
 | `KW_MCP_STORAGE_PATH` | `/data/credentials` | Directory for encrypted credential files (volume mode only). |
 | `KW_MCP_ENCRYPTION_KEY` | — | Base64-encoded 32-byte key for credential encryption. Generate with `openssl rand -base64 32`. Supports `_FILE` suffix. |
 | `KW_MCP_ENCRYPTION_KEY_FILE` | — | Path to a file containing the base64-encoded encryption key. Used instead of `KW_MCP_ENCRYPTION_KEY`. |
@@ -98,10 +100,12 @@ All variables use the `KW_MCP_` prefix. Sensitive values that support a `_FILE` 
 | `KW_MCP_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error`. |
 | `KW_MCP_LOG_FORMAT` | `text` | Log format: `text` or `json`. Timestamps are automatically suppressed under systemd. |
 
+The STDIO message trace, `KW_MCP_STDIO_TRACE`, is not read from this file; see [Message Trace](../README.md#message-trace).
+
 | **MCP Tools** | Default | Description |
 |---|---|---|
-| `KW_MCP_DISABLE_DESTRUCTIVE_TOOLS` | `false` | When `true`, `move_file`, `copy_file`, `delete_file`, `move_folder`, and `delete_folder` tools are not registered. |
-| `KW_MCP_ENABLED_TOOLS` | — | Comma-separated allowlist of tool names to register. Empty or unset means all tools are enabled. A tool must pass both this check and `DISABLE_DESTRUCTIVE_TOOLS`. See [Available Tools](AVAILABLE_TOOLS.md) for valid names. Some tools are unreleased and stay unregistered even if allowlisted here. |
+| `KW_MCP_DISABLE_DESTRUCTIVE_TOOLS` | `false` | When `true`, tools that can delete or move data, send email with your files or messages, change access or run admin actions (such as `delete_file`, `move_folder`, `create_shared_mailbox`, `assign_users_to_profile`) are not registered. |
+| `KW_MCP_ENABLED_TOOLS` | — | Comma-separated allowlist of tool names to register. Empty or unset means all tools are enabled. A tool must pass both this check and `DISABLE_DESTRUCTIVE_TOOLS`. See [Available Tools](AVAILABLE_TOOLS.md) for valid names. |
 
 | **CORS** | Default | Description |
 |---|---|---|
